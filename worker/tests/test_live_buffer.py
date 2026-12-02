@@ -99,3 +99,53 @@ def test_build_live_ffmpeg_cmd_maps_separate_video_and_audio_hls_urls(tmp_path: 
     assert cmd_single.count("-i") == 1
 
 
+def test_stop_live_buffer_reconciles_stale_running_state(tmp_path: Path):
+    import json
+    from clipyuk_worker.live_buffer import stop_live_buffer
+
+    buf = tmp_path / "live-buffer"
+    buf.mkdir()
+    (buf / "seg_00000.ts").write_bytes(b"1234")
+    (tmp_path / "live-state.json").write_text(
+        json.dumps(
+            {
+                "status": "running",
+                "sourceUrl": "https://youtube.com/watch?v=live",
+                "updatedAt": "2020-01-01T00:00:00+00:00",
+                "workerPid": 999999,
+                "ffmpegPid": 999998,
+                "segmentCount": 1,
+                "bufferedSec": 10,
+                "diskBytes": 4,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    stop_live_buffer(tmp_path)
+    state = json.loads((tmp_path / "live-state.json").read_text(encoding="utf-8"))
+    assert state["status"] == "stopped"
+
+
+def test_windows_job_object_kills_child_when_closed():
+    import os
+    import sys
+    from clipyuk_worker.live_buffer import _bind_child_to_kill_job, _close_win_handle
+
+    if os.name != "nt":
+        return
+
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        job_handle = _bind_child_to_kill_job(child)
+        assert job_handle is not None
+        assert child.poll() is None
+        _close_win_handle(job_handle)
+        child.wait(timeout=3)
+        assert child.poll() is not None
+    finally:
+        if child.poll() is None:
+            child.kill()
+
+
+

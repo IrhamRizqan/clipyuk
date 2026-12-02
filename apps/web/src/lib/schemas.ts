@@ -251,6 +251,8 @@ export const LiveStateSchema = z.object({
   sourceUrl: z.string().optional(),
   startedAt: z.string().optional(),
   updatedAt: z.string().optional(),
+  workerPid: z.number().optional(),
+  ffmpegPid: z.number().optional(),
   segmentCount: z.number().default(0),
   bufferedSec: z.number().default(0),
   diskBytes: z.number().default(0),

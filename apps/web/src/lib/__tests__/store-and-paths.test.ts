@@ -8,10 +8,12 @@ import { ClipPlanSchema, DEFAULT_CROP_CONFIG, type ClipPlan } from "../schemas";
 import {
   createProject,
   getProjectClips,
+  getProjectLiveState,
   getProjectRevision,
   listCampaigns,
   saveProjectClips,
   updateProjectCrop,
+  writeJsonAtomic,
 } from "../store";
 
 let tempDataDir = "";
@@ -158,4 +160,32 @@ test("store atomically saves and reads projects, clips, and builds Agent curatio
   expect(prompt).toContain("playbook/viral-playbook.md");
   expect(prompt).toContain("#windahbasudara #GTAVI #windahGTAVI #motionklip #ezklip");
   expect(prompt).toContain("momen kocak verrel");
+});
+
+test("getProjectLiveState marks stale running heartbeat as stopped and getProjectRevision tracks segment manifests", async () => {
+  const proj = await createProject({
+    title: "Live Heartbeat Test",
+    type: "youtube-live",
+    sourceUrl: "https://youtube.com/watch?v=live",
+  });
+  const projDir = resolveDataPath(`projects/${proj.id}`);
+  await writeJsonAtomic(path.join(projDir, "live-state.json"), {
+    status: "running",
+    updatedAt: "2020-01-01T00:00:00.000Z",
+    segmentCount: 5,
+    bufferedSec: 50,
+    diskBytes: 1000,
+  });
+
+  const liveState = await getProjectLiveState(proj.id);
+  expect(liveState.status).toBe("stopped");
+
+  const revBefore = await getProjectRevision(proj.id);
+  await new Promise((r) => setTimeout(r, 25));
+  await writeJsonAtomic(path.join(projDir, "segments", "seg-001", "manifest.json"), {
+    id: "seg-001",
+  });
+  const revAfter = await getProjectRevision(proj.id);
+  expect(revAfter.updatedAt).toBeGreaterThan(revBefore.updatedAt);
+  expect(revAfter.segmentIds).toContain("seg-001");
 });

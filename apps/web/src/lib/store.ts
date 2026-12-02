@@ -198,7 +198,14 @@ export async function listProjects(): Promise<Array<ProjectSource & { clipCount:
 
 export async function deleteProject(id: string): Promise<void> {
   const dir = resolveDataPath(`projects/${id}`);
-  await fs.rm(dir, { recursive: true, force: true });
+  if (await fileExists(dir)) {
+    await fs.writeFile(path.join(dir, "live-stop.flag"), "stop", "utf-8").catch(() => undefined);
+    const live = await getProjectLiveState(id);
+    if (live.status === "running") {
+      await new Promise((r) => setTimeout(r, 350));
+    }
+  }
+  await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 });
 }
 
 export async function getProjectClips(id: string): Promise<ProjectClipsFile> {
@@ -264,7 +271,14 @@ export async function getProjectLiveState(id: string): Promise<LiveState> {
   }
   try {
     const raw = JSON.parse(await fs.readFile(stateFile, "utf-8"));
-    return LiveStateSchema.parse(raw);
+    const parsed = LiveStateSchema.parse(raw);
+    if (parsed.status === "running") {
+      const updatedMs = parsed.updatedAt ? Date.parse(parsed.updatedAt) : NaN;
+      if (!Number.isFinite(updatedMs) || Date.now() - updatedMs > 20_000) {
+        return { ...parsed, status: "stopped" };
+      }
+    }
+    return parsed;
   } catch {
     return { status: "idle", segmentCount: 0, bufferedSec: 0, diskBytes: 0 };
   }
@@ -294,7 +308,15 @@ export async function getProjectRevision(id: string): Promise<{
   let segmentIds: string[] = [];
   if (await fileExists(segDir)) {
     const entries = await fs.readdir(segDir, { withFileTypes: true });
-    segmentIds = entries.filter((e) => e.isDirectory()).map((e) => e.name).sort();
+    const dirs = entries.filter((e) => e.isDirectory());
+    segmentIds = dirs.map((e) => e.name).sort();
+    for (const d of dirs) {
+      const manifestPath = path.join(segDir, d.name, "manifest.json");
+      if (await fileExists(manifestPath)) {
+        const st = await fs.stat(manifestPath);
+        updatedAt = Math.max(updatedAt, Math.floor(st.mtimeMs));
+      }
+    }
   }
   const liveState = await getProjectLiveState(id);
   return {
