@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { copyTextToClipboard } from "../../lib/clipboard";
 import type { CampaignPreset, ClipPlan, WatermarkAnchor } from "../../lib/schemas";
 
 interface CampaignPostTabProps {
@@ -15,6 +16,7 @@ export const CampaignPostTab: React.FC<CampaignPostTabProps> = ({
   onChange,
 }) => {
   const [copied, setCopied] = useState(false);
+  const [copyBlocked, setCopyBlocked] = useState(false);
 
   async function handleCopyAll() {
     const fullText = [
@@ -24,9 +26,15 @@ export const CampaignPostTab: React.FC<CampaignPostTabProps> = ({
     ]
       .filter((s) => s && s.trim().length > 0)
       .join("\n\n");
-    await navigator.clipboard.writeText(fullText);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2500);
+    const ok = await copyTextToClipboard(fullText);
+    if (ok) {
+      setCopyBlocked(false);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
+    } else {
+      setCopyBlocked(true);
+      setTimeout(() => setCopyBlocked(false), 3000);
+    }
   }
 
   return (
@@ -171,7 +179,11 @@ export const CampaignPostTab: React.FC<CampaignPostTabProps> = ({
           onClick={() => void handleCopyAll()}
           className="min-h-11 w-full rounded-[6px] bg-[#C8F542] px-4 text-xs font-extrabold text-[#0B0D11]"
         >
-          {copied ? "Tersalin ke Clipboard" : "Salin Teks Siap Upload"}
+          {copied
+            ? "Tersalin ke Clipboard"
+            : copyBlocked
+            ? "Fokuskan Tab Lalu Klik Lagi"
+            : "Salin Teks Siap Upload"}
         </button>
       </div>
     </div>

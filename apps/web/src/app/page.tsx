@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import React, { useCallback, useEffect, useState } from "react";
 import { buildAgentCurationPrompt } from "../lib/agent-prompt";
+import { copyTextToClipboard } from "../lib/clipboard";
 import type { CampaignPreset, ProjectSource, ProjectType } from "../lib/schemas";
 
 type ProjectListItem = ProjectSource & { clipCount: number; hasCandidates: boolean };
@@ -24,6 +25,7 @@ export default function DashboardPage() {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [copyFailedId, setCopyFailedId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const loadDashboard = useCallback(async () => {
@@ -105,9 +107,15 @@ export default function DashboardPage() {
       stage,
       campaign: camp,
     });
-    await navigator.clipboard.writeText(prompt);
-    setCopiedId(proj.id);
-    setTimeout(() => setCopiedId(null), 2000);
+    const ok = await copyTextToClipboard(prompt);
+    if (ok) {
+      setCopyFailedId(null);
+      setCopiedId(proj.id);
+      setTimeout(() => setCopiedId(null), 2000);
+    } else {
+      setCopyFailedId(proj.id);
+      setTimeout(() => setCopyFailedId(null), 2500);
+    }
   }
 
   async function handleDelete(projectId: string) {
@@ -354,7 +362,11 @@ export default function DashboardPage() {
                     onClick={() => handleCopyPrompt(proj)}
                     className="min-h-10 rounded-[6px] border border-[#262D3D] bg-[#1B202D] px-3 text-xs font-semibold hover:border-[#C8F542]"
                   >
-                    {copiedId === proj.id ? "Prompt Tersalin" : "Salin Prompt Agent"}
+                    {copiedId === proj.id
+                      ? "Prompt Tersalin"
+                      : copyFailedId === proj.id
+                      ? "Klik Lagi untuk Salin"
+                      : "Salin Prompt Agent"}
                   </button>
                   {confirmDeleteId === proj.id ? (
                     <div className="flex items-center gap-1.5">

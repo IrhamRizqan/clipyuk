@@ -6,6 +6,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { CropConfigurator } from "../../../components/CropConfigurator";
 import { LiveWatchBar } from "../../../components/LiveWatchBar";
 import { buildAgentCurationPrompt } from "../../../lib/agent-prompt";
+import { copyTextToClipboard } from "../../../lib/clipboard";
 import type {
   CampaignPreset,
   CandidateWindow,
@@ -40,6 +41,7 @@ export default function ProjectWorkspacePage() {
   const [error, setError] = useState<string | null>(null);
   const [topicHint, setTopicHint] = useState("");
   const [copiedMsg, setCopiedMsg] = useState("");
+  const [pendingPrompt, setPendingPrompt] = useState<string | null>(null);
   const [syncBanner, setSyncBanner] = useState("");
   const [fetchingSegs, setFetchingSegs] = useState(false);
   const [cropOpen, setCropOpen] = useState(false);
@@ -102,13 +104,28 @@ export default function ProjectWorkspacePage() {
       topicHint: overrideNote ?? topicHint,
       clipId: overrideClipId,
     });
-    await navigator.clipboard.writeText(prompt);
-    setCopiedMsg(
-      stage === "candidates"
-        ? "Prompt pencari kandidat tersalin. Tempel ke chat Agent."
-        : "Prompt rencana edit viral tersalin. Tempel ke chat Agent."
-    );
-    setTimeout(() => setCopiedMsg(""), 3500);
+    const ok = await copyTextToClipboard(prompt);
+    if (ok) {
+      setPendingPrompt(null);
+      setCopiedMsg(
+        stage === "candidates"
+          ? "Prompt pencari kandidat tersalin. Tempel ke chat Agent."
+          : "Prompt rencana edit viral tersalin. Tempel ke chat Agent."
+      );
+      setTimeout(() => setCopiedMsg(""), 3500);
+    } else {
+      setPendingPrompt(prompt);
+    }
+  }
+
+  async function handleCopyPendingPrompt() {
+    if (!pendingPrompt) return;
+    const ok = await copyTextToClipboard(pendingPrompt);
+    if (ok) {
+      setPendingPrompt(null);
+      setCopiedMsg("Prompt rencana edit viral tersalin. Tempel ke chat Agent.");
+      setTimeout(() => setCopiedMsg(""), 3500);
+    }
   }
 
   async function handleFetchCandidates(customRange?: { startSec: number; endSec: number }) {
@@ -162,8 +179,12 @@ export default function ProjectWorkspacePage() {
     ]
       .filter((s) => s && s.trim().length > 0)
       .join("\n\n");
-    await navigator.clipboard.writeText(text);
-    setCopiedMsg(`Caption + hashtag "${clip.title}" tersalin.`);
+    const ok = await copyTextToClipboard(text);
+    setCopiedMsg(
+      ok
+        ? `Caption + hashtag "${clip.title}" tersalin.`
+        : "Gagal menyalin otomatis. Fokuskan tab browser lalu klik lagi."
+    );
     setTimeout(() => setCopiedMsg(""), 2500);
   }
 
@@ -329,6 +350,20 @@ export default function ProjectWorkspacePage() {
             )}
           </div>
         </div>
+        {pendingPrompt && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-[6px] border border-[#F59E0B]/50 bg-[#F59E0B]/10 px-3.5 py-2.5 text-xs text-[#F59E0B]">
+            <span>
+              Segmen selesai dipotong saat tab tidak aktif, sehingga browser menahan salin otomatis.
+            </span>
+            <button
+              type="button"
+              onClick={() => void handleCopyPendingPrompt()}
+              className="min-h-11 rounded-[6px] bg-[#C8F542] px-4 text-xs font-extrabold text-[#0B0D11]"
+            >
+              Salin Prompt Segmen Ini
+            </button>
+          </div>
+        )}
         {copiedMsg && <p className="mt-2 text-xs font-semibold text-[#C8F542]">{copiedMsg}</p>}
       </section>
 
