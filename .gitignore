@@ -1,0 +1,26 @@
+# Dependencies & builds
+node_modules/
+apps/web/node_modules/
+apps/web/.next/
+apps/web/.remotion-bundle/
+apps/web/next-env.d.ts
+
+# Python worker
+worker/.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Local runtime data (preserve starter campaign.json & starter SFX)
+data/projects/
+data/campaigns/*/assets/
+data/assets/memes/
+data/assets/bgm/
+
+# Superpowers scratch
+.superpowers/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.log

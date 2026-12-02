@@ -1,0 +1,13 @@
+{
+  "name": "clipyuk",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local-first AI video clipping studio for paid clipper campaigns",
+  "scripts": {
+    "dev": "npm --prefix apps/web run dev",
+    "build": "npm --prefix apps/web run build",
+    "test:web": "npm --prefix apps/web run test",
+    "test:worker": "worker\\.venv\\Scripts\\pytest.exe worker\\tests -v",
+    "test": "npm run test:web && npm run test:worker"
+  }
+}

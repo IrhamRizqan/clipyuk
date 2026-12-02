@@ -1,0 +1,32 @@
+{
+  "id": "windah-gtavi-motionklip",
+  "name": "Windah GTA VI - Motion Klip",
+  "defaultLayout": "meme-letterbox",
+  "watermark": {
+    "assetPath": "",
+    "anchor": "frame-bottom-center",
+    "offsetX": 0,
+    "offsetY": 0,
+    "scale": 0.48,
+    "opacity": 0.95
+  },
+  "outro": {
+    "assetPath": "",
+    "cleanConcat": true
+  },
+  "hashtags": [
+    "#windahbasudara",
+    "#GTAVI",
+    "#windahGTAVI",
+    "#motionklip",
+    "#ezklip"
+  ],
+  "rules": [
+    "Must show Windah Basudara playing GTA VI (Gameplay + Facecam visible)",
+    "Mandatory watermark applied according to placement guide",
+    "Mandatory 3-second outro appended cleanly at the end with NO filters/effects",
+    "Must include value-added editing (no raw reupload)",
+    "No SARA, excessive profanity, negative brand narratives, or misleading context"
+  ],
+  "bonusAssets": []
+}
