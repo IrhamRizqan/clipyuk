@@ -33,18 +33,88 @@ def prune_ring_buffer(buffer_dir: Path, max_segments: int = 60) -> list[Path]:
     return removed
 
 
-def _resolve_live_stream_url(url: str) -> str:
+def _resolve_live_stream_urls(url: str) -> list[str]:
+    ensure_ffmpeg_on_path()
     ytdlp = resolve_bin("yt-dlp")
     proc = subprocess.run(
-        [ytdlp, "--no-playlist", "-f", "b[height<=1080]/b", "-g", url],
+        [
+            ytdlp,
+            "--js-runtimes",
+            "node",
+            "--no-playlist",
+            "-f",
+            "bv*[height<=1080]+ba/b[height<=1080]/b",
+            "-g",
+            url,
+        ],
         capture_output=True,
         text=True,
-        check=True,
+        check=False,
     )
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or "").strip()
+        raise RuntimeError(detail or f"yt-dlp exited with status {proc.returncode}")
     lines = [ln.strip() for ln in proc.stdout.splitlines() if ln.strip()]
     if not lines:
         raise RuntimeError("yt-dlp could not resolve live HLS stream URL")
-    return lines[0]
+    return lines[:2]
+
+
+# Backwards-compatible alias kept for monkeypatch tests
+def _resolve_live_stream_url(url: str) -> list[str] | str:
+    return _resolve_live_stream_urls(url)
+
+
+def _build_live_ffmpeg_cmd(ffmpeg: str, stream_urls: list[str], buffer_dir: Path) -> list[str]:
+    cmd = [
+        ffmpeg,
+        "-hide_banner",
+        "-loglevel",
+        "warning",
+        "-y",
+    ]
+    for u in stream_urls:
+        cmd.extend(["-i", u])
+    if len(stream_urls) >= 2:
+        cmd.extend(["-map", "0:v:0", "-map", "1:a:0"])
+    cmd.extend(
+        [
+            "-c",
+            "copy",
+            "-f",
+            "segment",
+            "-segment_time",
+            str(SEGMENT_DURATION_SEC),
+            "-reset_timestamps",
+            "1",
+            str(Path(buffer_dir) / "seg_%05d.ts"),
+        ]
+    )
+    return cmd
+
+
+def _maybe_refresh_live_title(url: str, project_dir: Path) -> None:
+    src_file = project_dir / "source.json"
+    if not src_file.exists():
+        return
+    try:
+        src = json.loads(src_file.read_text(encoding="utf-8"))
+        if src.get("title") and src.get("title") != "New ClipYuk Project":
+            return
+        ytdlp = resolve_bin("yt-dlp")
+        proc = subprocess.run(
+            [ytdlp, "--js-runtimes", "node", "--no-playlist", "--skip-download", "--print", "%(title)s", url],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+        fetched_title = (proc.stdout or "").strip().splitlines()
+        if proc.returncode == 0 and fetched_title and fetched_title[0].strip():
+            src["title"] = fetched_title[0].strip()
+            write_json_atomic(src_file, src)
+    except Exception:
+        pass
 
 
 def start_live_buffer(url: str, project_dir: Path, max_minutes: int = 10) -> None:
@@ -55,7 +125,6 @@ def start_live_buffer(url: str, project_dir: Path, max_minutes: int = 10) -> Non
     if stop_flag.exists():
         stop_flag.unlink()
 
-    # Clear stale segments from previous runs so seg_00000.ts starts fresh
     for old_seg in buffer_dir.glob("seg_*.ts"):
         old_seg.unlink(missing_ok=True)
 
@@ -66,28 +135,13 @@ def start_live_buffer(url: str, project_dir: Path, max_minutes: int = 10) -> Non
 
     try:
         ffmpeg = ensure_ffmpeg_on_path()
-        stream_url = _resolve_live_stream_url(url)
+        resolved = _resolve_live_stream_url(url)
+        stream_urls = [resolved] if isinstance(resolved, str) else list(resolved)
+        _maybe_refresh_live_title(url, project_dir)
         max_segments = max(6, int(math.ceil((max_minutes * 60) / SEGMENT_DURATION_SEC)))
 
         log_handle = (project_dir / "live-ffmpeg.log").open("ab")
-        cmd = [
-            ffmpeg,
-            "-hide_banner",
-            "-loglevel",
-            "warning",
-            "-y",
-            "-i",
-            stream_url,
-            "-c",
-            "copy",
-            "-f",
-            "segment",
-            "-segment_time",
-            str(SEGMENT_DURATION_SEC),
-            "-reset_timestamps",
-            "1",
-            str(buffer_dir / "seg_%05d.ts"),
-        ]
+        cmd = _build_live_ffmpeg_cmd(ffmpeg, stream_urls, buffer_dir)
         proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=log_handle)
 
         while proc.poll() is None:

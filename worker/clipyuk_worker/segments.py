@@ -55,6 +55,8 @@ def _default_ytdlp_segment_runner(url: str, start_sec: float, end_sec: float, ou
     output_path.parent.mkdir(parents=True, exist_ok=True)
     cmd = [
         ytdlp,
+        "--js-runtimes",
+        "node",
         "--no-playlist",
         "--ffmpeg-location",
         str(Path(ffmpeg_path).parent),

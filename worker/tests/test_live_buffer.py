@@ -4,7 +4,12 @@ import subprocess
 from pathlib import Path
 
 from conftest import find_media_bin
-from clipyuk_worker.live_buffer import clip_from_buffer, prune_ring_buffer, start_live_buffer
+from clipyuk_worker.live_buffer import (
+    _build_live_ffmpeg_cmd,
+    clip_from_buffer,
+    prune_ring_buffer,
+    start_live_buffer,
+)
 
 
 def fake_whisper_transcriber(video_path: Path, model_size: str) -> dict:
@@ -73,4 +78,24 @@ def test_start_live_buffer_clears_stale_segments_and_records_startup_error(tmp_p
     state = json.loads((tmp_path / "live-state.json").read_text(encoding="utf-8"))
     assert state["status"] == "stopped"
     assert "Stream is offline" in state.get("error", "")
+
+
+def test_build_live_ffmpeg_cmd_maps_separate_video_and_audio_hls_urls(tmp_path: Path):
+    cmd_dual = _build_live_ffmpeg_cmd(
+        "ffmpeg",
+        ["https://manifest.googlevideo.com/video.m3u8", "https://manifest.googlevideo.com/audio.m3u8"],
+        tmp_path,
+    )
+    assert cmd_dual.count("-i") == 2
+    assert "-map" in cmd_dual
+    assert "0:v:0" in cmd_dual
+    assert "1:a:0" in cmd_dual
+
+    cmd_single = _build_live_ffmpeg_cmd(
+        "ffmpeg",
+        ["https://manifest.googlevideo.com/muxed.m3u8"],
+        tmp_path,
+    )
+    assert cmd_single.count("-i") == 1
+
 

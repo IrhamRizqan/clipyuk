@@ -35,6 +35,9 @@ def resolve_bin(name: str) -> str:
 
 
 def ensure_ffmpeg_on_path() -> str:
+    node_dir = Path("C:/Program Files/nodejs")
+    if node_dir.exists() and str(node_dir) not in os.environ.get("PATH", ""):
+        os.environ["PATH"] = f"{node_dir}{os.pathsep}{os.environ.get('PATH', '')}"
     return resolve_bin("ffmpeg")
 
 

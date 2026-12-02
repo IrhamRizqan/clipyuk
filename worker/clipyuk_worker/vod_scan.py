@@ -51,6 +51,8 @@ def _default_ytdlp_runner(url: str, sub_dir: Path) -> dict:
     out_tpl = str(sub_dir / "%(id)s.%(ext)s")
     cmd_with_subs = [
         ytdlp,
+        "--js-runtimes",
+        "node",
         "--no-playlist",
         "--skip-download",
         "--write-sub",
@@ -68,7 +70,7 @@ def _default_ytdlp_runner(url: str, sub_dir: Path) -> dict:
     if proc.returncode != 0:
         # Fallback: subtitle download failed (e.g. HTTP 429 on timedtext); fetch metadata + heatmap only
         proc = subprocess.run(
-            [ytdlp, "--no-playlist", "--skip-download", "--dump-single-json", url],
+            [ytdlp, "--js-runtimes", "node", "--no-playlist", "--skip-download", "--dump-single-json", url],
             capture_output=True,
             text=True,
             check=True,
