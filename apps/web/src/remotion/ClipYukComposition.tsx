@@ -8,11 +8,11 @@ import { WatermarkLayer } from "./layers/WatermarkLayer";
 import { VideoStage } from "./layouts/VideoStage";
 import { buildKeepSegments, computeBgmVolume, remapWordsToOutput } from "./timeline-math";
 
-export interface ClipYukCompositionProps {
+export type ClipYukCompositionProps = {
   clip: ClipPlan;
   campaign: CampaignPreset | null;
   mediaBaseUrl: string;
-}
+};
 
 export function buildMediaUrl(mediaBaseUrl: string, relativePath: string): string {
   const cleanRel = relativePath

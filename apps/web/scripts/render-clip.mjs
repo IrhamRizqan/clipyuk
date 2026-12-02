@@ -165,12 +165,21 @@ async function main() {
     args.dataDir || process.env.CLIPYUK_DATA_DIR || path.join(repoRoot, "data")
   );
 
-  // Ensure WinGet FFmpeg links are discoverable if present
+  // Ensure WinGet FFmpeg bin directory is discoverable if present
   const localAppData = process.env.LOCALAPPDATA || "";
   if (localAppData) {
-    const wingetLinks = path.join(localAppData, "Microsoft", "WinGet", "Links");
-    if (fs.existsSync(wingetLinks)) {
-      process.env.PATH = `${wingetLinks}${path.delimiter}${process.env.PATH || ""}`;
+    const pkgsRoot = path.join(localAppData, "Microsoft", "WinGet", "Packages");
+    if (fs.existsSync(pkgsRoot)) {
+      for (const pkg of fs.readdirSync(pkgsRoot)) {
+        if (!pkg.startsWith("Gyan.FFmpeg")) continue;
+        const pkgDir = path.join(pkgsRoot, pkg);
+        for (const sub of fs.readdirSync(pkgDir)) {
+          const binCandidate = path.join(pkgDir, sub, "bin");
+          if (fs.existsSync(path.join(binCandidate, "ffmpeg.exe"))) {
+            process.env.PATH = `${binCandidate}${path.delimiter}${process.env.PATH || ""}`;
+          }
+        }
+      }
     }
   }
 

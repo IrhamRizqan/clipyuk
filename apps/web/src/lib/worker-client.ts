@@ -3,6 +3,28 @@ import fs from "node:fs";
 import path from "node:path";
 import { getRepoRoot } from "./paths";
 
+function findWingetFfmpegBinDir(): string | null {
+  const localAppData = process.env.LOCALAPPDATA || "";
+  if (!localAppData) return null;
+  const wingetLinks = path.join(localAppData, "Microsoft", "WinGet", "Links");
+  if (fs.existsSync(path.join(wingetLinks, "ffmpeg.exe"))) {
+    return wingetLinks;
+  }
+  const pkgsRoot = path.join(localAppData, "Microsoft", "WinGet", "Packages");
+  if (!fs.existsSync(pkgsRoot)) return null;
+  for (const pkg of fs.readdirSync(pkgsRoot)) {
+    if (!pkg.startsWith("Gyan.FFmpeg")) continue;
+    const pkgDir = path.join(pkgsRoot, pkg);
+    for (const sub of fs.readdirSync(pkgDir)) {
+      const binCandidate = path.join(pkgDir, sub, "bin");
+      if (fs.existsSync(path.join(binCandidate, "ffmpeg.exe"))) {
+        return binCandidate;
+      }
+    }
+  }
+  return null;
+}
+
 export function buildWorkerEnv(): NodeJS.ProcessEnv {
   const repoRoot = getRepoRoot();
   const workerRoot = path.join(repoRoot, "worker");
@@ -12,12 +34,9 @@ export function buildWorkerEnv(): NodeJS.ProcessEnv {
     PYTHONIOENCODING: "utf-8",
   };
 
-  const localAppData = process.env.LOCALAPPDATA || "";
-  if (localAppData) {
-    const wingetLinks = path.join(localAppData, "Microsoft", "WinGet", "Links");
-    if (fs.existsSync(wingetLinks)) {
-      env.PATH = `${wingetLinks}${path.delimiter}${env.PATH || ""}`;
-    }
+  const ffmpegDir = findWingetFfmpegBinDir();
+  if (ffmpegDir) {
+    env.PATH = `${ffmpegDir}${path.delimiter}${env.PATH || ""}`;
   }
   return env;
 }
