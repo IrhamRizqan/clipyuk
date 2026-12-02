@@ -34,17 +34,56 @@ def test_prune_ring_buffer_enforces_cap(tmp_path: Path):
 
 
 def test_clip_from_buffer_gracefully_clips_partial_buffer(tmp_path: Path, make_test_video):
-    # Review Focus #4b: user requests 90s when only 2 segments (~4s) exist
+    # Review Focus #4b: user requests 90s when only 2 segments (~4s) exist, with reset_timestamps=1 like live HLS
     ffmpeg = find_media_bin("ffmpeg")
+    ffprobe = find_media_bin("ffprobe")
     buf = tmp_path / "live-buffer"
     buf.mkdir()
-    for i in range(2):
-        mp4 = make_test_video(tmp_path, f"raw_{i}.mp4", duration_sec=2.0)
-        subprocess.run(
-            [ffmpeg, "-y", "-i", str(mp4), "-c", "copy", "-bsf:v", "h264_mp4toannexb", str(buf / f"seg_{i:05d}.ts")],
-            check=True,
-            capture_output=True,
-        )
+    raw_60fps = tmp_path / "raw_60fps.mp4"
+    subprocess.run(
+        [
+            ffmpeg,
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=640x360:rate=60",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:sample_rate=48000",
+            "-t",
+            "4",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            str(raw_60fps),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        [
+            ffmpeg,
+            "-y",
+            "-i",
+            str(raw_60fps),
+            "-c",
+            "copy",
+            "-f",
+            "segment",
+            "-segment_time",
+            "2",
+            "-reset_timestamps",
+            "1",
+            str(buf / "seg_%05d.ts"),
+        ],
+        check=True,
+        capture_output=True,
+    )
     result = clip_from_buffer(
         tmp_path,
         seconds=90,
@@ -52,11 +91,30 @@ def test_clip_from_buffer_gracefully_clips_partial_buffer(tmp_path: Path, make_t
         note="pose kocak",
         transcriber=fake_whisper_transcriber,
     )
+    clip_mp4 = tmp_path / "segments" / "live-1" / "clip.mp4"
     assert result["partialBuffer"] is True
     assert result["note"] == "pose kocak"
-    assert (tmp_path / "segments" / "live-1" / "clip.mp4").exists()
+    assert clip_mp4.exists()
     assert (tmp_path / "segments" / "live-1" / "words.json").exists()
     assert (tmp_path / "segments" / "live-1" / "contact-sheet.jpg").exists()
+
+    rate_out = subprocess.check_output(
+        [
+            ffprobe,
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=r_frame_rate,avg_frame_rate",
+            "-of",
+            "default=noprint_wrappers=1:nokey=1",
+            str(clip_mp4),
+        ],
+        text=True,
+    ).splitlines()
+    assert rate_out[0].strip() == "30/1"
+    assert rate_out[1].strip() == "30/1"
 
 
 def test_start_live_buffer_clears_stale_segments_and_records_startup_error(tmp_path: Path, monkeypatch):

@@ -8,12 +8,13 @@
    - Relatable Indonesian internet memes, public figures, or trending jokes (poses, outfits, slips of the tongue, copyright/dolar kuning panic, absurd NPC encounters).
    - High-contrast emotional shifts (confident brag -> instant fail/jumpscare/ragdoll within 5 seconds).
    - *Most Replayed* heatmap spikes combined with loud vocal reactions in the transcript.
-3. **Zero Dead Air Start:** Set `trimStartSec` right on the setup phrase or action (never start with 2 seconds of silence or "eh bentar guys"). Add `removeRanges` for any dead pause `> 0.45s` unless comedic timing requires a beat.
+3. **Clean Continuous Pacing (Avoid Choppy Micro-Cuts):** Prefer **one smooth continuous cut (`removeRanges: []`)** starting right on the setup phrase (`trimStartSec`) through the payoff (`trimEndSec`), matching viral Motion Klip reference clips. Only use `removeRanges` sparingly (at most 1-2 cuts) for multi-second dead air `> 3.5s` or mandatory profanity removal - NEVER chop a 20s clip into 6-8 frantic 1.5s fragments.
 
 ## 2. Layout & Framing Rules
 - **Default for Gaming Streams (`meme-letterbox`):** Keep the 16:9 stream intact when both gameplay HUD/environment and bottom-corner facecam matter. Pair with:
   - `white-top-strip` hook for loud situational comedy (e.g., `"DETIK DETIK STRIMER KENA MENTAL"`).
   - `floating-meme` hook for short deadpan meme labels (e.g., `"verrel bramasta"`).
+  - **No Double Subtitles:** In `meme-letterbox` when the game already shows subtitles/UI and a top hook carries the joke, set `captions.enabled: false` by default (still populate `captions.words` so the user can toggle them on in Studio if desired). Enable `captions.enabled: true` mainly on `split-gaming` or `talking-head` clips where spoken monologue is the centerpiece.
 - **Dialogue / Story Moments (`split-gaming`):** Use when Windah's storytelling/monologue carries the clip and close-up facial expressions need top-screen dominance alongside `submagic-pop` word-by-word captions.
 - **Action / Jumpscare Focus (`gameplay-pip`):** Use when vertical 9:16 gameplay detail is the star, keeping facecam in a clean bottom-left PiP card.
 

@@ -29,12 +29,18 @@ def slice_local_segment(source_path: Path, start_sec: float, end_sec: float, out
         str(source_path),
         "-t",
         f"{duration:.3f}",
+        "-r",
+        "30",
+        "-fps_mode",
+        "cfr",
         "-c:v",
         "libx264",
         "-preset",
         "veryfast",
         "-crf",
         "20",
+        "-g",
+        "30",
         "-pix_fmt",
         "yuv420p",
         "-c:a",
@@ -43,6 +49,8 @@ def slice_local_segment(source_path: Path, start_sec: float, end_sec: float, out
         "48000",
         "-ac",
         "2",
+        "-movflags",
+        "+faststart",
         str(output_path),
     ]
     subprocess.run(cmd, check=True, capture_output=True)
@@ -53,6 +61,7 @@ def _default_ytdlp_segment_runner(url: str, start_sec: float, end_sec: float, ou
     ffmpeg_path = ensure_ffmpeg_on_path()
     ytdlp = resolve_bin("yt-dlp")
     output_path.parent.mkdir(parents=True, exist_ok=True)
+    raw_tmp = output_path.with_suffix(".raw.mp4")
     cmd = [
         ytdlp,
         "--js-runtimes",
@@ -66,12 +75,47 @@ def _default_ytdlp_segment_runner(url: str, start_sec: float, end_sec: float, ou
         "mp4",
         "--download-sections",
         f"*{max(0.0, start_sec):.2f}-{end_sec:.2f}",
-        "--force-keyframes-at-cuts",
         "-o",
-        str(output_path),
+        str(raw_tmp),
         url,
     ]
-    subprocess.run(cmd, check=True, capture_output=True)
+    try:
+        subprocess.run(cmd, check=True, capture_output=True)
+        subprocess.run(
+            [
+                ffmpeg_path,
+                "-y",
+                "-i",
+                str(raw_tmp),
+                "-r",
+                "30",
+                "-fps_mode",
+                "cfr",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "veryfast",
+                "-crf",
+                "20",
+                "-g",
+                "30",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
+                "-ar",
+                "48000",
+                "-ac",
+                "2",
+                "-movflags",
+                "+faststart",
+                str(output_path),
+            ],
+            check=True,
+            capture_output=True,
+        )
+    finally:
+        raw_tmp.unlink(missing_ok=True)
 
 
 def fetch_youtube_segment(
@@ -97,7 +141,13 @@ def _default_whisper_transcriber(video_path: Path, model_size: str) -> dict:
     if model_size not in _WHISPER_CACHE:
         _WHISPER_CACHE[model_size] = WhisperModel(model_size, device="cpu", compute_type="int8")
     model = _WHISPER_CACHE[model_size]
-    segments, info = model.transcribe(str(video_path), word_timestamps=True, vad_filter=True)
+    segments, info = model.transcribe(
+        str(video_path),
+        task="transcribe",
+        word_timestamps=True,
+        vad_filter=True,
+        condition_on_previous_text=False,
+    )
     words: list[dict] = []
     for seg in segments:
         if seg.words:

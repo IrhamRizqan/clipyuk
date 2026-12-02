@@ -47,11 +47,13 @@ const CroppedVideoViewport: React.FC<CroppedVideoViewportProps> = ({
           key={`${idx}-${span.fromFrame}`}
           from={span.fromFrame}
           durationInFrames={span.durationInFrames}
+          premountFor={idx > 0 ? Math.min(fps, 15) : 0}
         >
           <OffthreadVideo
             src={videoUrl}
-            startFrom={span.startFromFrame}
-            endAt={span.endAtFrame}
+            trimBefore={span.startFromFrame}
+            trimAfter={span.endAtFrame}
+            pauseWhenBuffering
             muted={muted}
             style={{
               position: "absolute",

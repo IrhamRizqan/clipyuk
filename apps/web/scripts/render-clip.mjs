@@ -209,6 +209,7 @@ async function main() {
       codec: "h264",
       pixelFormat: "yuv420p",
       concurrency: Math.max(1, Math.min(3, args.concurrency)),
+      offthreadVideoCacheSizeInBytes: 256 * 1024 * 1024,
       outputLocation: path.resolve(args.outputPath),
       inputProps,
       onProgress: ({ progress }) => {
