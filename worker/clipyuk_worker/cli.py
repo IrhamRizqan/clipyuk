@@ -6,6 +6,8 @@ import sys
 from pathlib import Path
 
 from .bins import write_json_atomic
+from .live_buffer import clip_from_buffer, start_live_buffer, stop_live_buffer
+from .outro_concat import concat_clean_outro
 from .segments import (
     build_contact_sheet,
     fetch_all_candidates,
@@ -54,6 +56,26 @@ def build_parser() -> argparse.ArgumentParser:
     p_sheet.add_argument("--output", required=True)
     p_sheet.add_argument("--interval", type=float, default=2.0)
 
+    p_lstart = sub.add_parser("live-start")
+    p_lstart.add_argument("--url", required=True)
+    p_lstart.add_argument("--project-dir", required=True)
+    p_lstart.add_argument("--max-minutes", type=int, default=10)
+
+    p_lclip = sub.add_parser("live-clip")
+    p_lclip.add_argument("--project-dir", required=True)
+    p_lclip.add_argument("--seconds", type=int, default=60)
+    p_lclip.add_argument("--clip-id", required=True)
+    p_lclip.add_argument("--note", default="")
+    p_lclip.add_argument("--model", default="small")
+
+    p_lstop = sub.add_parser("live-stop")
+    p_lstop.add_argument("--project-dir", required=True)
+
+    p_outro = sub.add_parser("concat-outro")
+    p_outro.add_argument("--main", required=True)
+    p_outro.add_argument("--outro", required=True)
+    p_outro.add_argument("--output", required=True)
+
     return parser
 
 
@@ -94,6 +116,31 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "contact-sheet":
         out = build_contact_sheet(Path(args.video), Path(args.output), interval_sec=args.interval)
+        print(json.dumps({"output": str(out)}, ensure_ascii=False))
+        return 0
+
+    if args.command == "live-start":
+        start_live_buffer(args.url, Path(args.project_dir), max_minutes=args.max_minutes)
+        return 0
+
+    if args.command == "live-clip":
+        res = clip_from_buffer(
+            Path(args.project_dir),
+            seconds=args.seconds,
+            clip_id=args.clip_id,
+            note=args.note,
+            model_size=args.model,
+        )
+        print(json.dumps(res, ensure_ascii=False))
+        return 0
+
+    if args.command == "live-stop":
+        res = stop_live_buffer(Path(args.project_dir))
+        print(json.dumps(res, ensure_ascii=False))
+        return 0
+
+    if args.command == "concat-outro":
+        out = concat_clean_outro(Path(args.main), Path(args.outro), Path(args.output))
         print(json.dumps({"output": str(out)}, ensure_ascii=False))
         return 0
 
