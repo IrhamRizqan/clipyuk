@@ -63,12 +63,10 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
               step={0.1}
               min={0}
               value={clip.trimStartSec}
-              onChange={(e) =>
-                onTrimChange(
-                  Math.max(0, parseFloat(e.target.value) || 0),
-                  clip.trimEndSec
-                )
-              }
+              onChange={(e) => {
+                const nextStart = Math.max(0, parseFloat(e.target.value) || 0);
+                onTrimChange(nextStart, Math.max(nextStart + 0.5, clip.trimEndSec));
+              }}
               className="font-mono-tabular min-h-9 w-20 rounded border border-[#262D3D] bg-[#0B0D11] px-2 text-xs"
             />
           </div>

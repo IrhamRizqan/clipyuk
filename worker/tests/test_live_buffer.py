@@ -4,7 +4,7 @@ import subprocess
 from pathlib import Path
 
 from conftest import find_media_bin
-from clipyuk_worker.live_buffer import clip_from_buffer, prune_ring_buffer
+from clipyuk_worker.live_buffer import clip_from_buffer, prune_ring_buffer, start_live_buffer
 
 
 def fake_whisper_transcriber(video_path: Path, model_size: str) -> dict:
@@ -52,3 +52,25 @@ def test_clip_from_buffer_gracefully_clips_partial_buffer(tmp_path: Path, make_t
     assert (tmp_path / "segments" / "live-1" / "clip.mp4").exists()
     assert (tmp_path / "segments" / "live-1" / "words.json").exists()
     assert (tmp_path / "segments" / "live-1" / "contact-sheet.jpg").exists()
+
+
+def test_start_live_buffer_clears_stale_segments_and_records_startup_error(tmp_path: Path, monkeypatch):
+    import json
+    import clipyuk_worker.live_buffer as lb
+
+    buf = tmp_path / "live-buffer"
+    buf.mkdir()
+    stale = buf / "seg_00025.ts"
+    stale.write_bytes(b"stale-data")
+
+    def boom_resolver(url: str) -> str:
+        raise RuntimeError("Stream is offline")
+
+    monkeypatch.setattr(lb, "_resolve_live_stream_url", boom_resolver)
+    start_live_buffer("https://youtube.com/watch?v=dead", tmp_path, max_minutes=10)
+
+    assert not stale.exists()
+    state = json.loads((tmp_path / "live-state.json").read_text(encoding="utf-8"))
+    assert state["status"] == "stopped"
+    assert "Stream is offline" in state.get("error", "")
+

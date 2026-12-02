@@ -31,11 +31,12 @@ export async function GET(
     return NextResponse.json({ error: "Project not found" }, { status: 404 });
   }
   const projDir = resolveDataPath(`projects/${id}`);
-  const [campaign, clipsFile, candidatesDoc, peaksDoc, liveState] = await Promise.all([
+  const [campaign, clipsFile, candidatesDoc, peaksDoc, heatmapDoc, liveState] = await Promise.all([
     getCampaign(project.campaignId),
     getProjectClips(id),
     readOptionalJson(path.join(projDir, "candidates.json"), { candidates: [] }),
     readOptionalJson(path.join(projDir, "loudness-peaks.json"), { peaks: [] }),
+    readOptionalJson(path.join(projDir, "heatmap.json"), { points: [] }),
     getProjectLiveState(id),
   ]);
 
@@ -69,6 +70,7 @@ export async function GET(
     clipsFile,
     candidates: candidatesDoc.candidates || [],
     loudnessPeaks: peaksDoc.peaks || [],
+    heatmapPoints: heatmapDoc.points || [],
     segmentManifests,
     liveState,
   });

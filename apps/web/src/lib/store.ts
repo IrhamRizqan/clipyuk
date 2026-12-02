@@ -4,11 +4,13 @@ import path from "node:path";
 import { getDataRoot, resolveDataPath, toDataRelativePath } from "./paths";
 import {
   CampaignPresetSchema,
+  ClipPlanSchema,
   DEFAULT_CROP_CONFIG,
   LiveStateSchema,
   ProjectClipsFileSchema,
   ProjectSourceSchema,
   type CampaignPreset,
+  type ClipPlan,
   type CropConfig,
   type LiveState,
   type ProjectClipsFile,
@@ -223,6 +225,23 @@ export async function saveProjectClips(id: string, clipsFile: ProjectClipsFile):
   const target = resolveDataPath(`projects/${id}/clips.json`);
   await writeJsonAtomic(target, parsed);
   return parsed;
+}
+
+export async function saveSingleProjectClip(id: string, clip: ClipPlan): Promise<ProjectClipsFile> {
+  const safeClip = ClipPlanSchema.parse({
+    ...clip,
+    title: clip.title.trim() || "Untitled Clip",
+  });
+  const current = await getProjectClips(id);
+  const exists = current.clips.some((c) => c.id === safeClip.id);
+  const nextClips = exists
+    ? current.clips.map((c) => (c.id === safeClip.id ? safeClip : c))
+    : [...current.clips, safeClip];
+  return saveProjectClips(id, {
+    ...current,
+    projectId: id,
+    clips: nextClips,
+  });
 }
 
 export async function updateProjectCrop(id: string, crop: CropConfig): Promise<ProjectSource> {

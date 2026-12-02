@@ -5,6 +5,7 @@ import { resolveDataPath } from "../../../lib/paths";
 import { ProjectTypeSchema } from "../../../lib/schemas";
 import {
   createProject,
+  deleteProject,
   getProject,
   listProjects,
   saveProjectSource,
@@ -18,6 +19,7 @@ export async function GET(): Promise<Response> {
 }
 
 export async function POST(request: Request): Promise<Response> {
+  let createdProjectId: string | null = null;
   try {
     const contentType = request.headers.get("content-type") || "";
     let title = "";
@@ -46,6 +48,16 @@ export async function POST(request: Request): Promise<Response> {
     }
 
     const type = ProjectTypeSchema.parse(typeRaw);
+    if (type !== "local-file" && !sourceUrl.trim()) {
+      return NextResponse.json({ error: "Source YouTube URL is required" }, { status: 400 });
+    }
+    if (type === "local-file" && !uploadedFile && !localPath.trim()) {
+      return NextResponse.json(
+        { error: "Provide a local video file or localPath" },
+        { status: 400 }
+      );
+    }
+
     const initialTitle =
       title.trim() ||
       uploadedFile?.name.replace(/\.[^.]+$/, "") ||
@@ -59,12 +71,10 @@ export async function POST(request: Request): Promise<Response> {
       sourceUrl: sourceUrl || undefined,
       localPath: localPath || undefined,
     });
+    createdProjectId = proj.id;
     const projDir = resolveDataPath(`projects/${proj.id}`);
 
     if (type === "youtube-vod") {
-      if (!sourceUrl.trim()) {
-        return NextResponse.json({ error: "YouTube VOD URL is required" }, { status: 400 });
-      }
       await runWorkerCommand(["scan-vod", "--url", sourceUrl.trim(), "--project-dir", projDir]);
       const scannedRaw = JSON.parse(
         await fs.readFile(path.join(projDir, "source.json"), "utf-8")
@@ -81,14 +91,10 @@ export async function POST(request: Request): Promise<Response> {
     }
 
     if (type === "youtube-live") {
-      if (!sourceUrl.trim()) {
-        return NextResponse.json({ error: "YouTube Live URL is required" }, { status: 400 });
-      }
       startDetachedLiveWorker(proj.id, sourceUrl.trim(), projDir);
       return NextResponse.json({ project: proj }, { status: 201 });
     }
 
-    // local-file intake
     let effectiveLocalPath = localPath.trim();
     if (uploadedFile) {
       const safeName = path
@@ -98,13 +104,6 @@ export async function POST(request: Request): Promise<Response> {
       const storedPath = path.join(projDir, `source_${safeName}`);
       await fs.writeFile(storedPath, Buffer.from(await uploadedFile.arrayBuffer()));
       effectiveLocalPath = storedPath;
-    }
-
-    if (!effectiveLocalPath) {
-      return NextResponse.json(
-        { error: "Provide a local video file or localPath" },
-        { status: 400 }
-      );
     }
 
     await runWorkerCommand([
@@ -134,7 +133,7 @@ export async function POST(request: Request): Promise<Response> {
         peaksFile,
       ]);
     } else {
-      // Short local video (<= 20m): prepare full video as seg-full for immediate Whisper + Studio use
+      // Prepare full short local video asynchronously so POST responds immediately without HTTP timeout
       await writeJsonAtomic(path.join(projDir, "candidates.json"), {
         candidates: [
           {
@@ -145,12 +144,21 @@ export async function POST(request: Request): Promise<Response> {
           },
         ],
       });
-      await runWorkerCommand(["fetch-segments", "--project-dir", projDir, "--padding", "0"]);
+      void runWorkerCommand([
+        "fetch-segments",
+        "--project-dir",
+        projDir,
+        "--padding",
+        "0",
+      ]).catch(() => {});
     }
 
     const updated = await getProject(proj.id);
     return NextResponse.json({ project: updated }, { status: 201 });
   } catch (err) {
+    if (createdProjectId) {
+      await deleteProject(createdProjectId).catch(() => {});
+    }
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Failed to create project" },
       { status: 400 }

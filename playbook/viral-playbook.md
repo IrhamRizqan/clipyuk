@@ -26,7 +26,8 @@ Every curated clip MUST include at least **2 retention events**:
   - For ghost meme callbacks, set `opacity: 0.42` to `0.50`, `fadeInSec: 0.25`, `fadeOutSec: 0.35`, synced with `data/assets/sfx/vine-boom.wav`.
 - **SFX Stingers:** Pair punch-ins or meme reveals with `vine-boom.wav` (volume `0.75`), transitions with `whoosh.wav` (`0.55`), realizations with `ding.wav` (`0.6`), or abrupt cutoffs with `record-scratch.wav` (`0.7`).
 
-## 4. Safe-Zone & Caption Rules
+## 4. Safe-Zone, Caption & Timeline Coordinate Rules
+- **Timeline Coordinates:** `captions.words` keep exact source-segment timestamps from `words.json` (Remotion remaps them automatically across `trimStartSec` and `removeRanges`). `hook`, `keyframes`, `overlays`, and `sfx` use **output clip seconds** (`0 .. outputDurationSec` after trims/cuts).
 - Keep `captions.positionY` between `0.66` and `0.76` in `split-gaming` / `gameplay-pip` / `talking-head`, or `0.74` in `meme-letterbox` (below the 16:9 frame & watermark, above TikTok's bottom caption bar).
 - Highlight 1-2 punch words per sentence (`emphasis: true`, color `#C8F542` or `#FACC15` or `#EF4444`).
 

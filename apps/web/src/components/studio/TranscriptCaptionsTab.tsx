@@ -2,6 +2,11 @@
 
 import React, { useState } from "react";
 import type { CaptionPreset, ClipPlan, WordToken } from "../../lib/schemas";
+import {
+  buildKeepSegments,
+  mapSourceTimeToOutput,
+  shiftOutputEventsForCut,
+} from "../../remotion/timeline-math";
 
 interface TranscriptCaptionsTabProps {
   clip: ClipPlan;
@@ -26,24 +31,32 @@ export const TranscriptCaptionsTab: React.FC<TranscriptCaptionsTabProps> = ({
     });
   }
 
+  function applyCutWithSync(cutStartSrc: number, cutEndSrc: number, nextWords: WordToken[]) {
+    const prevKept = buildKeepSegments(clip.trimStartSec, clip.trimEndSec, clip.removeRanges);
+    const outS = mapSourceTimeToOutput(cutStartSrc, prevKept);
+    const outE = mapSourceTimeToOutput(cutEndSrc, prevKept);
+    const shifted =
+      outS !== null && outE !== null && outE > outS
+        ? shiftOutputEventsForCut(clip, outS, outE)
+        : clip;
+    onChange({
+      ...shifted,
+      removeRanges: [...clip.removeRanges, { start: cutStartSrc, end: cutEndSrc }],
+      captions: { ...clip.captions, words: nextWords },
+    });
+  }
+
   function deleteWordAndCutVideo(idx: number) {
     const target = clip.captions.words[idx];
     if (!target) return;
     const words = clip.captions.words.filter((_, i) => i !== idx);
-    onChange({
-      ...clip,
-      removeRanges: [...clip.removeRanges, { start: target.start, end: target.end }],
-      captions: { ...clip.captions, words },
-    });
+    applyCutWithSync(target.start, target.end, words);
     setSelectedWordIdx(null);
   }
 
   function addSilenceCut() {
     if (cutEnd <= cutStart) return;
-    onChange({
-      ...clip,
-      removeRanges: [...clip.removeRanges, { start: cutStart, end: cutEnd }],
-    });
+    applyCutWithSync(cutStart, cutEnd, clip.captions.words);
   }
 
   const activeWord =

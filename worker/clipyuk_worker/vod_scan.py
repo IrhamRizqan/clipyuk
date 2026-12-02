@@ -10,13 +10,13 @@ from typing import Callable
 from .bins import ensure_ffmpeg_on_path, resolve_bin, write_json_atomic
 
 VTT_TIMING_RE = re.compile(
-    r"(?P<sh>\d{2}):(?P<sm>\d{2}):(?P<ss>\d{2}\.\d{3})\s*-->\s*(?P<eh>\d{2}):(?P<em>\d{2}):(?P<es>\d{2}\.\d{3})"
+    r"(?:(?P<sh>\d{1,2}):)?(?P<sm>\d{2}):(?P<ss>\d{2}\.\d{3})\s*-->\s*(?:(?P<eh>\d{1,2}):)?(?P<em>\d{2}):(?P<es>\d{2}\.\d{3})"
 )
 VTT_TAG_RE = re.compile(r"<[^>]+>")
 
 
-def _to_sec(h: str, m: str, s: str) -> float:
-    return round(int(h) * 3600 + int(m) * 60 + float(s), 3)
+def _to_sec(h: str | None, m: str, s: str) -> float:
+    return round(int(h or 0) * 3600 + int(m) * 60 + float(s), 3)
 
 
 def parse_vtt_captions(vtt_text: str) -> list[dict]:
@@ -49,7 +49,7 @@ def _default_ytdlp_runner(url: str, sub_dir: Path) -> dict:
     ensure_ffmpeg_on_path()
     ytdlp = resolve_bin("yt-dlp")
     out_tpl = str(sub_dir / "%(id)s.%(ext)s")
-    cmd = [
+    cmd_with_subs = [
         ytdlp,
         "--no-playlist",
         "--skip-download",
@@ -64,7 +64,16 @@ def _default_ytdlp_runner(url: str, sub_dir: Path) -> dict:
         "--dump-single-json",
         url,
     ]
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=True)
+    proc = subprocess.run(cmd_with_subs, capture_output=True, text=True, check=False)
+    if proc.returncode != 0:
+        # Fallback: subtitle download failed (e.g. HTTP 429 on timedtext); fetch metadata + heatmap only
+        proc = subprocess.run(
+            [ytdlp, "--no-playlist", "--skip-download", "--dump-single-json", url],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+
     lines = [ln for ln in proc.stdout.splitlines() if ln.strip().startswith("{")]
     if not lines:
         raise RuntimeError("yt-dlp returned no JSON metadata")
@@ -166,8 +175,7 @@ def detect_loudness_peaks(
     min_gap_sec: float = 20.0,
 ) -> list[dict]:
     ffmpeg = resolve_bin("ffmpeg")
-    # Measure per-window RMS/Peak quickly via astats + ametadata print
-    window_samples = 24000  # 0.5s at 48kHz
+    window_samples = 24000
     cmd = [
         ffmpeg,
         "-hide_banner",
@@ -203,7 +211,6 @@ def detect_loudness_peaks(
     if not raw_frames:
         return []
 
-    # Rank loudest windows and enforce min_gap_sec non-maximum suppression
     ranked = sorted(raw_frames, key=lambda item: item[1], reverse=True)
     selected: list[dict] = []
     for t_sec, db in ranked:

@@ -56,14 +56,15 @@ async function defaultLoadJobContext(projectId: string, clipId: string): Promise
     }
   }
 
+  const safeClipId = clip.id.replace(/[^a-zA-Z0-9_-]+/g, "_") || "clip";
   const slug = clip.title
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "")
     .slice(0, 32);
-  const fileName = `${clip.id}_${slug || "clip"}.mp4`;
+  const fileName = `${safeClipId}_${slug || "clip"}.mp4`;
   const finalExportAbsPath = resolveDataPath(`projects/${projectId}/exports/${fileName}`);
-  const tempMainAbsPath = resolveDataPath(`projects/${projectId}/exports/.tmp_${clip.id}.mp4`);
+  const tempMainAbsPath = resolveDataPath(`projects/${projectId}/exports/.tmp_${safeClipId}.mp4`);
 
   return {
     projectId,
@@ -275,8 +276,10 @@ export class RenderQueue {
         job.progress = 0.02;
         job.updatedAt = new Date().toISOString();
 
+        let loadedCtx: LoadedJobContext | null = null;
         try {
           const ctx = await this.deps.loadJobContext(job.projectId, job.clipId);
+          loadedCtx = ctx;
           job.clipTitle = ctx.clip.title;
 
           await this.deps.runRemotion(ctx, this.activeAbort.signal, (p) => {
@@ -288,7 +291,6 @@ export class RenderQueue {
 
           if (this.activeAbort.signal.aborted) {
             job.status = "cancelled";
-            await this.deps.cleanupTempFile(ctx.tempMainAbsPath);
             continue;
           }
 
@@ -302,7 +304,6 @@ export class RenderQueue {
               ctx.finalExportAbsPath,
               this.activeAbort.signal
             );
-            await this.deps.cleanupTempFile(ctx.tempMainAbsPath);
           }
 
           await this.deps.markClipRendered(
@@ -321,6 +322,9 @@ export class RenderQueue {
             job.updatedAt = new Date().toISOString();
           }
         } finally {
+          if (loadedCtx?.outroAbsPath) {
+            await this.deps.cleanupTempFile(loadedCtx.tempMainAbsPath).catch(() => {});
+          }
           this.activeJobId = null;
           this.activeAbort = null;
         }

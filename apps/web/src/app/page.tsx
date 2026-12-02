@@ -24,6 +24,7 @@ export default function DashboardPage() {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const loadDashboard = useCallback(async () => {
     setLoading(true);
@@ -355,14 +356,36 @@ export default function DashboardPage() {
                   >
                     {copiedId === proj.id ? "Prompt Tersalin" : "Salin Prompt Agent"}
                   </button>
-                  <button
-                    type="button"
-                    aria-label={`Hapus proyek ${proj.title}`}
-                    onClick={() => handleDelete(proj.id)}
-                    className="min-h-10 rounded-[6px] border border-[#262D3D] px-2.5 text-xs text-[#A2ACBD] hover:border-[#EF4444] hover:text-[#EF4444]"
-                  >
-                    Hapus
-                  </button>
+                  {confirmDeleteId === proj.id ? (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setConfirmDeleteId(null);
+                          void handleDelete(proj.id);
+                        }}
+                        className="min-h-10 rounded-[6px] bg-[#EF4444] px-2.5 text-xs font-bold text-white"
+                      >
+                        Ya, Hapus
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(null)}
+                        className="min-h-10 rounded-[6px] border border-[#262D3D] px-2.5 text-xs text-[#A2ACBD]"
+                      >
+                        Batal
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      aria-label={`Hapus proyek ${proj.title}`}
+                      onClick={() => setConfirmDeleteId(proj.id)}
+                      className="min-h-10 rounded-[6px] border border-[#262D3D] px-2.5 text-xs text-[#A2ACBD] hover:border-[#EF4444] hover:text-[#EF4444]"
+                    >
+                      Hapus
+                    </button>
+                  )}
                 </div>
               </article>
             ))}

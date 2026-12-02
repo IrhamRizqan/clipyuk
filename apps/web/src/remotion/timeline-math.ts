@@ -1,10 +1,24 @@
-import type { CropRect, MotionKeyframe, WordToken } from "../lib/schemas";
+import type {
+  CropRect,
+  HookConfig,
+  MotionKeyframe,
+  OverlayItem,
+  SfxCue,
+  WordToken,
+} from "../lib/schemas";
 
 export interface KeepSegment {
   sourceStart: number;
   sourceEnd: number;
   outputStart: number;
   outputEnd: number;
+}
+
+export interface ContiguousFrameSpan {
+  fromFrame: number;
+  durationInFrames: number;
+  startFromFrame: number;
+  endAtFrame: number;
 }
 
 export interface WordChunk {
@@ -88,6 +102,53 @@ export function getTotalOutputDurationSec(keepSegments: KeepSegment[]): number {
   return round4(keepSegments[keepSegments.length - 1].outputEnd);
 }
 
+export function buildContiguousFrameSpans(
+  keepSegments: KeepSegment[],
+  fps: number
+): ContiguousFrameSpan[] {
+  if (keepSegments.length === 0) {
+    return [{ fromFrame: 0, durationInFrames: Math.max(1, Math.round(0.5 * fps)), startFromFrame: 0, endAtFrame: Math.max(1, Math.round(0.5 * fps)) }];
+  }
+
+  const totalDur = getTotalOutputDurationSec(keepSegments);
+  const targetTotalFrames = Math.max(keepSegments.length, Math.round(totalDur * fps));
+
+  const spans: ContiguousFrameSpan[] = [];
+  let cursorFrame = 0;
+
+  for (let i = 0; i < keepSegments.length; i += 1) {
+    const seg = keepSegments[i];
+    const isLast = i === keepSegments.length - 1;
+    const nextNominalFrame = isLast
+      ? targetTotalFrames
+      : Math.round(keepSegments[i + 1].outputStart * fps);
+
+    const remainingSegsAfterThis = keepSegments.length - 1 - i;
+    const maxAllowedNext = Math.max(cursorFrame + 1, targetTotalFrames - remainingSegsAfterThis);
+    const clampedNext = isLast
+      ? Math.max(cursorFrame + 1, targetTotalFrames)
+      : Math.max(cursorFrame + 1, Math.min(maxAllowedNext, nextNominalFrame));
+
+    const durFrames = clampedNext - cursorFrame;
+    const startFromFrame = Math.max(0, Math.round(seg.sourceStart * fps));
+    spans.push({
+      fromFrame: cursorFrame,
+      durationInFrames: durFrames,
+      startFromFrame,
+      endAtFrame: startFromFrame + durFrames,
+    });
+    cursorFrame = clampedNext;
+  }
+
+  return spans;
+}
+
+export function getTotalDurationInFrames(keepSegments: KeepSegment[], fps: number): number {
+  const spans = buildContiguousFrameSpans(keepSegments, fps);
+  const last = spans[spans.length - 1];
+  return Math.max(1, last.fromFrame + last.durationInFrames);
+}
+
 export function mapSourceTimeToOutput(
   sourceSec: number,
   keepSegments: KeepSegment[]
@@ -107,24 +168,61 @@ export function remapWordsToOutput(
 ): WordToken[] {
   const result: WordToken[] = [];
   for (const w of words) {
+    let matchedStart: number | null = null;
+    let matchedEnd: number | null = null;
+
     for (const seg of keepSegments) {
       const overlapStart = Math.max(w.start, seg.sourceStart);
       const overlapEnd = Math.min(w.end, seg.sourceEnd);
-      if (overlapEnd - overlapStart >= 0.04) {
+      if (overlapEnd - overlapStart >= 0.005) {
         const outStart = round4(seg.outputStart + (overlapStart - seg.sourceStart));
-        const outEnd = round4(
-          Math.max(outStart + 0.05, seg.outputStart + (overlapEnd - seg.sourceStart))
-        );
-        result.push({
-          ...w,
-          start: outStart,
-          end: Math.min(seg.outputEnd, outEnd),
-        });
-        break;
+        const outEnd = round4(seg.outputStart + (overlapEnd - seg.sourceStart));
+        if (matchedStart === null) matchedStart = outStart;
+        matchedEnd = Math.min(seg.outputEnd, Math.max(outStart + 0.04, outEnd));
       }
+    }
+
+    if (matchedStart !== null && matchedEnd !== null) {
+      result.push({
+        ...w,
+        start: matchedStart,
+        end: Math.max(matchedStart + 0.04, matchedEnd),
+      });
     }
   }
   return result.sort((a, b) => a.start - b.start);
+}
+
+export function shiftOutputEventsForCut<
+  T extends {
+    hook: HookConfig;
+    keyframes: MotionKeyframe[];
+    overlays: OverlayItem[];
+    sfx: SfxCue[];
+  },
+>(clipPart: T, cutOutputStartSec: number, cutOutputEndSec: number): T {
+  const delta = Math.max(0, cutOutputEndSec - cutOutputStartSec);
+  if (delta <= EPS) return clipPart;
+
+  const shiftPoint = (t: number): number => {
+    if (t <= cutOutputStartSec) return round4(t);
+    if (t <= cutOutputEndSec) return round4(cutOutputStartSec);
+    return round4(Math.max(0, t - delta));
+  };
+
+  const shiftSpan = <S extends { startSec: number; endSec: number }>(item: S): S => {
+    const ns = shiftPoint(item.startSec);
+    const ne = Math.max(ns + 0.1, shiftPoint(item.endSec));
+    return { ...item, startSec: ns, endSec: ne };
+  };
+
+  return {
+    ...clipPart,
+    hook: shiftSpan(clipPart.hook),
+    keyframes: clipPart.keyframes.map(shiftSpan),
+    overlays: clipPart.overlays.map(shiftSpan),
+    sfx: clipPart.sfx.map((cue) => ({ ...cue, startSec: shiftPoint(cue.startSec) })),
+  };
 }
 
 export function groupWordsIntoChunks(
@@ -227,7 +325,6 @@ export function computeCropBoxStyle(
   const safeW = Math.max(0.05, crop.w);
   const safeH = Math.max(0.05, crop.h);
 
-  // Determine full virtual source size so the crop region covers viewportWidth x viewportHeight
   const baseWidthFromW = viewportWidth / safeW;
   const baseHeightFromW = baseWidthFromW / sourceAspect;
   const cropPixelHeightAtW = baseHeightFromW * safeH;

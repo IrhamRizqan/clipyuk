@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from clipyuk_worker.vod_scan import detect_loudness_peaks, probe_local_video, scan_vod
+from clipyuk_worker.vod_scan import detect_loudness_peaks, parse_vtt_captions, probe_local_video, scan_vod
 
 SAMPLE_VTT = """WEBVTT
 Kind: captions
@@ -76,3 +76,11 @@ def test_probe_local_flags_long_videos_and_detects_loudness_peaks(tmp_path: Path
     peaks = detect_loudness_peaks(vid, top_k=3, min_gap_sec=1.5)
     assert len(peaks) >= 1
     assert any(2.5 <= p["timeSec"] <= 4.5 for p in peaks)
+
+
+def test_parse_vtt_supports_short_mm_ss_timestamps():
+    short_vtt = "WEBVTT\n\n01:05.000 --> 01:08.500\nMomen tanpa jam di depan\n"
+    segs = parse_vtt_captions(short_vtt)
+    assert len(segs) == 1
+    assert segs[0] == {"start": 65.0, "end": 68.5, "text": "Momen tanpa jam di depan"}
+

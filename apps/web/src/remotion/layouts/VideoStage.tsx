@@ -1,7 +1,12 @@
 import React from "react";
 import { AbsoluteFill, OffthreadVideo, Sequence, useCurrentFrame, useVideoConfig } from "remotion";
 import type { ClipLayout, CropConfig, CropRect, MotionKeyframe } from "../../lib/schemas";
-import { computeCropBoxStyle, computeMotionTransform, type KeepSegment } from "../timeline-math";
+import {
+  buildContiguousFrameSpans,
+  computeCropBoxStyle,
+  computeMotionTransform,
+  type KeepSegment,
+} from "../timeline-math";
 
 export const LETTERBOX_TOP = 656;
 export const LETTERBOX_HEIGHT = 608;
@@ -25,6 +30,7 @@ const CroppedVideoViewport: React.FC<CroppedVideoViewportProps> = ({
 }) => {
   const { fps } = useVideoConfig();
   const box = computeCropBoxStyle(crop, viewportWidth, viewportHeight);
+  const spans = buildContiguousFrameSpans(keepSegments, fps);
 
   return (
     <div
@@ -36,32 +42,29 @@ const CroppedVideoViewport: React.FC<CroppedVideoViewportProps> = ({
         backgroundColor: "#000000",
       }}
     >
-      {keepSegments.map((seg, idx) => {
-        const fromFrame = Math.round(seg.outputStart * fps);
-        const durFrames = Math.max(1, Math.round((seg.outputEnd - seg.outputStart) * fps));
-        const startFrom = Math.round(seg.sourceStart * fps);
-        const endAt = Math.max(startFrom + 1, Math.round(seg.sourceEnd * fps));
-
-        return (
-          <Sequence key={`${idx}-${fromFrame}`} from={fromFrame} durationInFrames={durFrames}>
-            <OffthreadVideo
-              src={videoUrl}
-              startFrom={startFrom}
-              endAt={endAt}
-              muted={muted}
-              style={{
-                position: "absolute",
-                width: box.width,
-                height: box.height,
-                left: box.left,
-                top: box.top,
-                maxWidth: "none",
-                objectFit: "cover",
-              }}
-            />
-          </Sequence>
-        );
-      })}
+      {spans.map((span, idx) => (
+        <Sequence
+          key={`${idx}-${span.fromFrame}`}
+          from={span.fromFrame}
+          durationInFrames={span.durationInFrames}
+        >
+          <OffthreadVideo
+            src={videoUrl}
+            startFrom={span.startFromFrame}
+            endAt={span.endAtFrame}
+            muted={muted}
+            style={{
+              position: "absolute",
+              width: box.width,
+              height: box.height,
+              left: box.left,
+              top: box.top,
+              maxWidth: "none",
+              objectFit: "cover",
+            }}
+          />
+        </Sequence>
+      ))}
     </div>
   );
 };

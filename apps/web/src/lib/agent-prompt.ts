@@ -41,6 +41,7 @@ export function buildAgentCurationPrompt(params: BuildAgentPromptParams): string
     hintBlock,
     targetSegmentNote,
     `Pastikan setiap klip memiliki: layout yang tepat (default \`${campaign.defaultLayout}\`), hook 0-3s yang kuat, potong jeda hening (\`removeRanges\`), minimal 2 retention event (\`facecam-punch-in\` / zoom / meme \`overlays\` dengan \`placeholderPrompt\` jelas + SFX dari \`assets/sfx/\`), skor viralitas, cek compliance, serta caption + commentBait + hashtags wajib.`,
+    `Aturan koordinat waktu wajib: \`captions.words\` memakai detik sumber dari \`words.json\` (diremap otomatis terhadap \`trimStartSec\` & \`removeRanges\`), sedangkan \`hook\`, \`keyframes\`, \`overlays\`, dan \`sfx\` memakai detik timeline output (0 sampai durasi akhir klip).`,
   ]
     .filter(Boolean)
     .join("\n");

@@ -9,7 +9,8 @@ import { GET as campaignsGET } from "../campaigns/route";
 import { POST as campaignUploadPOST } from "../campaigns/[id]/upload/route";
 import { GET as mediaGET } from "../media/[...path]/route";
 import { GET as projectGET, PATCH as projectPATCH } from "../projects/[id]/route";
-import { PUT as clipsPUT } from "../projects/[id]/clips/route";
+import { PATCH as clipsPATCH, PUT as clipsPUT } from "../projects/[id]/clips/route";
+import { POST as projectsPOST } from "../projects/route";
 import { GET as watchGET } from "../projects/[id]/watch/route";
 
 let tempDataDir = "";
@@ -156,3 +157,76 @@ test("Asset and Campaign multipart uploads persist files inside data/", async ()
   const wmJson = await wmRes.json();
   expect(wmJson.campaign.watermark.assetPath).toContain("watermark.png");
 });
+
+test("PATCH /api/projects/[id]/clips updates single clip without overwriting concurrent Agent clips and failed POST cleans ghost project", async () => {
+  const proj = await createProject({
+    title: "Concurrent Test",
+    type: "youtube-vod",
+    sourceUrl: "https://youtube.com/watch?v=1",
+  });
+  const makeClip = (id: string, title: string) => ({
+    id,
+    title,
+    status: "draft" as const,
+    viralityScore: { total: 88, hook: 88, pacing: 88, memePotential: 88, reasoning: "" },
+    compliance: { passed: true, notes: [] },
+    segmentPath: `projects/${proj.id}/segments/s1/clip.mp4`,
+    trimStartSec: 0,
+    trimEndSec: 15,
+    removeRanges: [],
+    layout: "meme-letterbox" as const,
+    crop: DEFAULT_CROP_CONFIG,
+    hook: { enabled: true, style: "white-top-strip" as const, text: "H", startSec: 0, endSec: 3 },
+    captions: { enabled: true, preset: "submagic-pop" as const, positionY: 0.74, words: [] },
+    keyframes: [],
+    overlays: [],
+    sfx: [],
+    bgm: { assetPath: "", volume: 0.2, duckingDb: -12 },
+    includeOutro: true,
+    postCopy: { caption: "", commentBait: "", hashtags: [] },
+  });
+
+  await clipsPUT(
+    new Request(`http://localhost/api/projects/${proj.id}/clips`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        projectId: proj.id,
+        defaultCrop: DEFAULT_CROP_CONFIG,
+        clips: [makeClip("c1", "Original 1"), makeClip("c2", "Agent Added 2")],
+      }),
+    }),
+    { params: Promise.resolve({ id: proj.id }) }
+  );
+
+  const patchRes = await clipsPATCH(
+    new Request(`http://localhost/api/projects/${proj.id}/clips`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ clip: makeClip("c1", "Studio Edited 1") }),
+    }),
+    { params: Promise.resolve({ id: proj.id }) }
+  );
+  expect(patchRes.status).toBe(200);
+  const afterPatch = await patchRes.json();
+  expect(afterPatch.clips).toHaveLength(2);
+  expect(afterPatch.clips.find((c: { id: string }) => c.id === "c1").title).toBe("Studio Edited 1");
+  expect(afterPatch.clips.find((c: { id: string }) => c.id === "c2").title).toBe("Agent Added 2");
+
+  // Failed local-file intake with missing path cleans up ghost folder
+  const failRes = await projectsPOST(
+    new Request("http://localhost/api/projects", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        type: "local-file",
+        title: "Ghost",
+        localPath: "C:\\nonexistent\\missing_12345.mp4",
+      }),
+    })
+  );
+  expect(failRes.status).toBe(400);
+  const entries = await fs.readdir(path.join(tempDataDir, "projects"));
+  expect(entries).toEqual([proj.id]);
+});
+

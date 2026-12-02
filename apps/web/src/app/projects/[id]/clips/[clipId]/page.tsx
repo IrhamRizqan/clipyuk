@@ -16,7 +16,6 @@ import { TranscriptCaptionsTab } from "../../../../../components/studio/Transcri
 import type {
   CampaignPreset,
   ClipPlan,
-  ProjectClipsFile,
   ProjectSource,
 } from "../../../../../lib/schemas";
 import {
@@ -25,8 +24,10 @@ import {
 } from "../../../../../remotion/ClipYukComposition";
 import {
   buildKeepSegments,
+  getTotalDurationInFrames,
   getTotalOutputDurationSec,
   mapSourceTimeToOutput,
+  shiftOutputEventsForCut,
 } from "../../../../../remotion/timeline-math";
 
 interface AssetEntry {
@@ -41,10 +42,11 @@ export default function ClipStudioEditorPage() {
 
   const playerRef = useRef<PlayerRef | null>(null);
   const saveTimerRef = useRef<number | null>(null);
+  const dirtyClipRef = useRef<ClipPlan | null>(null);
+  const lastRevRef = useRef<number>(0);
 
   const [project, setProject] = useState<ProjectSource | null>(null);
   const [campaign, setCampaign] = useState<CampaignPreset | null>(null);
-  const [clipsFile, setClipsFile] = useState<ProjectClipsFile | null>(null);
   const [clip, setClip] = useState<ClipPlan | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -53,6 +55,7 @@ export default function ClipStudioEditorPage() {
   const [safeZoneVisible, setSafeZoneVisible] = useState(false);
   const [currentFrame, setCurrentFrame] = useState(0);
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [syncNotice, setSyncNotice] = useState("");
 
   const [memeAssets, setMemeAssets] = useState<AssetEntry[]>([]);
   const [sfxAssets, setSfxAssets] = useState<AssetEntry[]>([]);
@@ -60,12 +63,18 @@ export default function ClipStudioEditorPage() {
 
   const loadAll = useCallback(async () => {
     try {
-      const [projRes, assetsRes] = await Promise.all([
+      const [projRes, assetsRes, watchRes] = await Promise.all([
         fetch(`/api/projects/${encodeURIComponent(projectId)}`),
         fetch("/api/assets"),
+        fetch(`/api/projects/${encodeURIComponent(projectId)}/watch`),
       ]);
       const projData = await projRes.json();
       if (!projRes.ok) throw new Error(projData.error || "Gagal memuat data proyek.");
+
+      if (watchRes.ok) {
+        const rev = await watchRes.json();
+        lastRevRef.current = rev.updatedAt || 0;
+      }
 
       const assetsData = assetsRes.ok ? await assetsRes.json() : {};
       setMemeAssets(assetsData.memes || []);
@@ -74,12 +83,12 @@ export default function ClipStudioEditorPage() {
 
       setProject(projData.project);
       setCampaign(projData.campaign);
-      setClipsFile(projData.clipsFile);
       const found = (projData.clipsFile.clips || []).find(
         (c: ClipPlan) => c.id === clipId
       );
       if (!found) throw new Error(`Klip "${clipId}" tidak ditemukan di clips.json.`);
       setClip(found);
+      dirtyClipRef.current = null;
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Kesalahan memuat Studio Editor.");
@@ -91,6 +100,29 @@ export default function ClipStudioEditorPage() {
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  // Live sync detection when Agent updates clips.json from chat
+  useEffect(() => {
+    const timer = window.setInterval(async () => {
+      if (dirtyClipRef.current) return;
+      try {
+        const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/watch`);
+        if (!res.ok) return;
+        const rev = await res.json();
+        if (lastRevRef.current !== 0 && rev.updatedAt > lastRevRef.current) {
+          lastRevRef.current = rev.updatedAt;
+          setSyncNotice("Pembaruan dari Agent terdeteksi. Data klip disinkronkan.");
+          await loadAll();
+          setTimeout(() => setSyncNotice(""), 3500);
+        } else {
+          lastRevRef.current = rev.updatedAt;
+        }
+      } catch {
+        // ignore transient poll
+      }
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [projectId, loadAll]);
 
   useEffect(() => {
     const player = playerRef.current;
@@ -114,36 +146,66 @@ export default function ClipStudioEditorPage() {
     [keepSegments]
   );
 
-  const durationInFrames = Math.max(15, Math.round(outputDurationSec * 30));
+  const durationInFrames = useMemo(
+    () => getTotalDurationInFrames(keepSegments, 30),
+    [keepSegments]
+  );
+
+  const flushSave = useCallback(
+    async (explicitClip?: ClipPlan): Promise<boolean> => {
+      if (saveTimerRef.current) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      const target = explicitClip || dirtyClipRef.current;
+      if (!target) return true;
+
+      const normalized: ClipPlan = {
+        ...target,
+        title: target.title.trim() || "Untitled Clip",
+      };
+      setSaveState("saving");
+      try {
+        const res = await fetch(
+          `/api/projects/${encodeURIComponent(projectId)}/clips`,
+          {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ clip: normalized }),
+          }
+        );
+        if (!res.ok) {
+          setSaveState("error");
+          return false;
+        }
+        dirtyClipRef.current = null;
+        const watchRes = await fetch(
+          `/api/projects/${encodeURIComponent(projectId)}/watch`
+        );
+        if (watchRes.ok) {
+          const rev = await watchRes.json();
+          lastRevRef.current = rev.updatedAt || lastRevRef.current;
+        }
+        setSaveState("saved");
+        return true;
+      } catch {
+        setSaveState("error");
+        return false;
+      }
+    },
+    [projectId]
+  );
 
   function persistClipUpdate(nextClip: ClipPlan) {
     setClip(nextClip);
-    if (!clipsFile) return;
-
-    const nextFile: ProjectClipsFile = {
-      ...clipsFile,
-      clips: clipsFile.clips.map((c) => (c.id === nextClip.id ? nextClip : c)),
-    };
-    setClipsFile(nextFile);
+    dirtyClipRef.current = nextClip;
     setSaveState("saving");
 
     if (saveTimerRef.current) {
       window.clearTimeout(saveTimerRef.current);
     }
-    saveTimerRef.current = window.setTimeout(async () => {
-      try {
-        const res = await fetch(
-          `/api/projects/${encodeURIComponent(projectId)}/clips`,
-          {
-            method: "PUT",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(nextFile),
-          }
-        );
-        setSaveState(res.ok ? "saved" : "error");
-      } catch {
-        setSaveState("error");
-      }
+    saveTimerRef.current = window.setTimeout(() => {
+      void flushSave(nextClip);
     }, 450);
   }
 
@@ -185,6 +247,8 @@ export default function ClipStudioEditorPage() {
 
   async function handleRenderThisClip() {
     if (!clip) return;
+    const ok = await flushSave();
+    if (!ok) return;
     await fetch("/api/render", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -223,6 +287,12 @@ export default function ClipStudioEditorPage() {
 
   return (
     <div className="space-y-4">
+      {syncNotice && (
+        <div className="rounded-[6px] border border-[#C8F542]/50 bg-[#C8F542]/10 px-4 py-2 text-xs font-semibold text-[#C8F542]">
+          {syncNotice}
+        </div>
+      )}
+
       {/* Studio Top Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[#262D3D] bg-[#131720] px-4 py-3">
         <div className="flex flex-wrap items-center gap-3">
@@ -238,6 +308,11 @@ export default function ClipStudioEditorPage() {
               aria-label="Judul Klip"
               value={clip.title}
               onChange={(e) => persistClipUpdate({ ...clip, title: e.target.value })}
+              onBlur={() => {
+                if (!clip.title.trim()) {
+                  persistClipUpdate({ ...clip, title: "Untitled Clip" });
+                }
+              }}
               className="rounded border border-transparent bg-transparent px-1.5 py-0.5 text-base font-extrabold hover:border-[#262D3D] focus:border-[#C8F542] focus:bg-[#0B0D11]"
             />
             <p className="font-mono-tabular px-1.5 text-[11px] text-[#A2ACBD]">
@@ -278,7 +353,6 @@ export default function ClipStudioEditorPage() {
 
       {/* Main 2-Column Workspace + Bottom Timeline */}
       <div className="grid gap-4 lg:grid-cols-[430px_1fr]">
-        {/* Left Panel: 4 Tabs */}
         <div className="flex flex-col rounded-[10px] border border-[#262D3D] bg-[#131720]">
           <div
             role="tablist"
@@ -346,7 +420,6 @@ export default function ClipStudioEditorPage() {
           </div>
         </div>
 
-        {/* Center Monitor: WYSIWYG 9:16 Remotion Player */}
         <div className="flex flex-col items-center justify-center rounded-[10px] border border-[#262D3D] bg-[#0B0D11] p-4">
           <div className="relative aspect-[9/16] w-full max-w-[340px] overflow-hidden border border-[#262D3D] bg-black">
             <Player
@@ -368,16 +441,18 @@ export default function ClipStudioEditorPage() {
         </div>
       </div>
 
-      {/* Bottom Visual Multi-Track Timeline */}
       <VisualTimeline
         clip={clip}
         outputDurationSec={outputDurationSec}
         currentTimeSec={currentFrame / 30}
         onSeek={seekToOutputSec}
         onSelectTab={(tab) => setActiveTab(tab)}
-        onTrimChange={(trimStartSec, trimEndSec) =>
-          persistClipUpdate({ ...clip, trimStartSec, trimEndSec })
-        }
+        onTrimChange={(trimStartSec, trimEndSec) => {
+          const delta = trimStartSec - clip.trimStartSec;
+          const adjusted =
+            delta > 0 ? shiftOutputEventsForCut(clip, 0, delta) : clip;
+          persistClipUpdate({ ...adjusted, trimStartSec, trimEndSec });
+        }}
       />
     </div>
   );

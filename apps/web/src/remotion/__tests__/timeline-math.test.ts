@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import {
+  buildContiguousFrameSpans,
   buildKeepSegments,
   computeBgmVolume,
   computeCropBoxStyle,
@@ -8,6 +9,7 @@ import {
   groupWordsIntoChunks,
   mapSourceTimeToOutput,
   remapWordsToOutput,
+  shiftOutputEventsForCut,
 } from "../timeline-math";
 
 test("buildKeepSegments and remapWordsToOutput handle overlapping and boundary jump-cuts cleanly", () => {
@@ -85,3 +87,60 @@ test("computeCropBoxStyle scales normalized source crop to fill target viewport"
   expect(style.width).toBeCloseTo(4320, 1);
   expect(style.left).toBeCloseTo(-3240, 1);
 });
+
+test("buildContiguousFrameSpans eliminates 1-frame gaps and overlaps across fractional jump-cuts", () => {
+  const kept = [
+    { sourceStart: 0.0, sourceEnd: 0.514, outputStart: 0.0, outputEnd: 0.514 },
+    { sourceStart: 1.2, sourceEnd: 1.728, outputStart: 0.514, outputEnd: 1.042 },
+    { sourceStart: 2.5, sourceEnd: 3.1, outputStart: 1.042, outputEnd: 1.642 },
+  ];
+  const spans = buildContiguousFrameSpans(kept, 30);
+  expect(spans[0].fromFrame).toBe(0);
+  for (let i = 0; i < spans.length; i += 1) {
+    expect(spans[i].endAtFrame - spans[i].startFromFrame).toBe(spans[i].durationInFrames);
+    if (i > 0) {
+      expect(spans[i].fromFrame).toBe(spans[i - 1].fromFrame + spans[i - 1].durationInFrames);
+    }
+  }
+});
+
+test("remapWordsToOutput preserves short words and shiftOutputEventsForCut shifts overlays/keyframes/sfx", () => {
+  const kept = buildKeepSegments(0, 10, [{ start: 2.0, end: 4.0 }]);
+  const remapped = remapWordsToOutput(
+    [{ text: "eh", start: 4.01, end: 4.03, emphasis: false }],
+    kept
+  );
+  expect(remapped).toHaveLength(1);
+  expect(remapped[0].text).toBe("eh");
+
+  const shifted = shiftOutputEventsForCut(
+    {
+      hook: { enabled: true, style: "white-top-strip", text: "H", startSec: 0, endSec: 5 },
+      keyframes: [{ id: "k1", type: "facecam-punch-in", startSec: 5, endSec: 7, intensity: 1 }],
+      overlays: [
+        {
+          id: "o1",
+          label: "M",
+          kind: "image",
+          assetPath: "a.png",
+          startSec: 5,
+          endSec: 8,
+          x: 0.5,
+          y: 0.5,
+          width: 0.4,
+          opacity: 0.5,
+          fadeInSec: 0.2,
+          fadeOutSec: 0.2,
+          animation: "fade",
+        },
+      ],
+      sfx: [{ id: "s1", assetPath: "a.wav", startSec: 5, volume: 0.8 }],
+    },
+    1.0,
+    3.0
+  );
+  expect(shifted.keyframes[0].startSec).toBeCloseTo(3.0, 2);
+  expect(shifted.overlays[0].startSec).toBeCloseTo(3.0, 2);
+  expect(shifted.sfx[0].startSec).toBeCloseTo(3.0, 2);
+});
+

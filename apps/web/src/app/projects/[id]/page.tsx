@@ -22,6 +22,7 @@ interface ProjectDetailResponse {
   clipsFile: ProjectClipsFile;
   candidates: CandidateWindow[];
   loudnessPeaks: Array<{ timeSec: number; peakDb: number }>;
+  heatmapPoints: Array<{ startSec: number; endSec: number; score: number }>;
   segmentManifests: Array<{
     id: string;
     clipRelPath: string;
@@ -190,8 +191,20 @@ export default function ProjectWorkspacePage() {
 
   if (!detail) return null;
 
-  const { project, campaign, clipsFile, candidates, loudnessPeaks, segmentManifests, liveState } =
-    detail;
+  const {
+    project,
+    campaign,
+    clipsFile,
+    candidates,
+    loudnessPeaks,
+    heatmapPoints,
+    segmentManifests,
+    liveState,
+  } = detail;
+  const topHeatmapPeaks = [...(heatmapPoints || [])]
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 8)
+    .sort((a, b) => a.startSec - b.startSec);
   const sortedClips = [...clipsFile.clips].sort(
     (a, b) => b.viralityScore.total - a.viralityScore.total
   );
@@ -343,6 +356,24 @@ export default function ProjectWorkspacePage() {
                   className="font-mono-tabular min-h-9 rounded-[6px] border border-[#262D3D] bg-[#0B0D11] px-2.5 text-xs hover:border-[#F59E0B]"
                 >
                   Lonjakan {Math.round(pk.timeSec)}s ({pk.peakDb} dB)
+                </button>
+              ))}
+            </div>
+          )}
+
+          {topHeatmapPeaks.length > 0 && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              {topHeatmapPeaks.map((pt, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => {
+                    setRangeStart(Math.max(0, Math.floor(pt.startSec)));
+                    setRangeEnd(Math.max(Math.floor(pt.startSec) + 20, Math.floor(pt.endSec)));
+                  }}
+                  className="font-mono-tabular min-h-9 rounded-[6px] border border-[#262D3D] bg-[#0B0D11] px-2.5 text-xs hover:border-[#C8F542]"
+                >
+                  Most Replayed {Math.round(pt.startSec)}s ({Math.round(pt.score * 100)}%)
                 </button>
               ))}
             </div>

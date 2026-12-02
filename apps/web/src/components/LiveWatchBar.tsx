@@ -132,9 +132,9 @@ export const LiveWatchBar: React.FC<LiveWatchBarProps> = ({
         </div>
       </div>
 
-      {error && (
+      {(error || liveState.error) && (
         <p className="mt-3 rounded-[6px] border border-[#EF4444]/50 bg-[#EF4444]/10 px-3 py-2 text-xs text-[#FCA5A5]">
-          {error}
+          {error || liveState.error}
         </p>
       )}
     </section>

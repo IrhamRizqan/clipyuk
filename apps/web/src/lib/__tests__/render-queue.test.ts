@@ -109,3 +109,23 @@ test("RenderQueue supports cancelling a queued job without blocking remaining jo
   expect(queue.getJob(j2.id)?.status).toBe("cancelled");
   expect(queue.getJob(j3.id)?.status).toBe("done");
 });
+
+test("RenderQueue cleans up temp file when outro concat throws", async () => {
+  const cleaned: string[] = [];
+  const queue = new RenderQueue({
+    runRemotion: async () => {},
+    runOutroConcat: async () => {
+      throw new Error("concat boom");
+    },
+    loadJobContext: fakeContextWithOutro,
+    markClipRendered: async () => {},
+    cleanupTempFile: async (f) => {
+      cleaned.push(f);
+    },
+  });
+  const j = queue.enqueue("proj-1", "clip-err", "Err Clip");
+  await queue.waitForIdle();
+  expect(queue.getJob(j.id)?.status).toBe("failed");
+  expect(cleaned).toContain("C:/fake/clip-err.temp.mp4");
+});
+

@@ -254,6 +254,7 @@ export const LiveStateSchema = z.object({
   segmentCount: z.number().default(0),
   bufferedSec: z.number().default(0),
   diskBytes: z.number().default(0),
+  error: z.string().optional(),
 });
 export type LiveState = z.infer<typeof LiveStateSchema>;
 
